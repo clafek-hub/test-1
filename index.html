@@ -1,0 +1,290 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>로또 번호 추첨기</title>
+<meta name="claude:search" content="로또 6/45 번호 추첨기. 투명한 추첨기 안에서 공 45개가 섞이고, 한 번에 1~5게임의 번호를 뽑는다. 꼭 넣을 번호와 뺄 번호를 지정하고, 결과를 복사하고, 지난 추첨 기록을 볼 수 있다. 파란 배경에 색색의 공이 있는 화면. Korean lotto number generator, lottery picker.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Jua&family=Noto+Sans+KR:wght@400;700&display=swap">
+<style>
+:root{color-scheme:light dark;--top:light-dark(#1d4ed8,#132a6b);--bg:light-dark(#fff,#0c1430);--ink:light-dark(#111a36,#eef2ff);--soft:light-dark(#5a6382,#a9b4d8);--line:light-dark(#d5dbec,#2c3866);--go:#ffd21f}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 'Noto Sans KR',system-ui,sans-serif;overflow-x:clip;word-break:keep-all}
+h1,h2,.ball,#go{font-family:Jua,'Noto Sans KR',sans-serif;font-weight:400}
+h1{font-size:clamp(32px,5vw,48px);line-height:1.05;margin:0}
+h2{font-size:26px;line-height:1.1;margin:0 0 6px}
+p{margin:0}
+button{font:inherit;color:inherit;cursor:pointer;min-height:44px;border-radius:12px;border:1px solid var(--line);background:none;padding:0 16px}
+button:focus-visible{outline:3px solid var(--go);outline-offset:2px}
+.band{padding:clamp(24px,4vw,48px) max(5vw,16px)}
+.in{max-width:1100px;margin:auto}
+.top{background:var(--top);color:#fff}
+.top .in,.low .in{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(24px,5vw,64px);align-items:center}
+.low .in{align-items:start}
+canvas{display:block;width:100%;max-width:440px;aspect-ratio:1/1.12;margin:auto}
+.panel{display:grid;gap:16px}
+.count{display:flex;gap:8px;align-items:center}
+.count span{margin-right:4px}
+.count button{width:44px;padding:0;border-color:#ffffff70}
+.count button[aria-pressed=true]{background:#fff;color:#1d4ed8;font-weight:700}
+#go{background:var(--go);color:#111a36;border:0;font-size:24px;min-height:60px;box-shadow:0 5px 0 #c79a00}
+#go:active{transform:translateY(3px);box-shadow:0 2px 0 #c79a00}
+#games{display:grid;gap:8px}
+.game{display:grid;grid-template-columns:22px repeat(6,minmax(0,46px));gap:clamp(4px,1vw,8px);align-items:center;font-weight:700}
+.ball,.slot{aspect-ratio:1;border-radius:50%;display:grid;place-items:center;font-size:20px;line-height:1;color:#16203f}
+.ball{background:radial-gradient(circle at 32% 26%,#fff 0 6%,transparent 34%),var(--c);box-shadow:inset -3px -4px 6px #0003}
+.slot{border:2px dashed #ffffff66}
+#games .ball{animation:pop .3s ease-out}
+@keyframes pop{from{transform:scale(.2)}70%{transform:scale(1.12)}}
+@media(prefers-reduced-motion:reduce){#games .ball{animation:none}}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.top .row button{border-color:#ffffff70}
+.soft{color:var(--soft);font-size:15px}
+#board{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px;margin:16px 0}
+#board button{padding:0;font-weight:700}
+#board .inc{background:var(--c);color:#16203f;border:3px solid var(--ink)}
+#board .exc{text-decoration:line-through 2px;color:var(--soft);background:var(--line)}
+#hist{list-style:none;margin:16px 0;padding:0;max-height:440px;overflow-y:auto}
+#hist li{border-top:1px solid var(--line);padding:12px 0}
+#hist .mini{display:flex;gap:5px;margin-top:6px}
+#hist .ball{width:32px;font-size:15px}
+#hist .row{justify-content:space-between}
+@media(max-width:680px){.top .in,.low .in{grid-template-columns:minmax(0,1fr)}canvas{max-width:310px}}
+</style>
+</head>
+<body>
+<header class="band top"><div class="in">
+  <canvas id="drum" role="img" aria-label="공 45개가 들어 있는 로또 추첨기"></canvas>
+  <div class="panel">
+    <h1>로또 번호 추첨기</h1>
+    <div class="count" id="count" role="group" aria-label="게임 수"><span>게임 수</span></div>
+    <button id="go">추첨 시작</button>
+    <div id="games"></div>
+    <div class="row"><button id="copy">번호 복사</button><span id="msg" role="status"></span></div>
+  </div>
+</div></header>
+<main class="band low"><div class="in">
+  <section>
+    <h2>번호 고르기</h2>
+    <p class="soft">한 번 누르면 꼭 포함, 두 번 누르면 제외, 세 번 누르면 해제됩니다.</p>
+    <div id="board"></div>
+    <div class="row"><button id="reset">선택 초기화</button><span id="rule" class="soft" role="status"></span></div>
+  </section>
+  <section>
+    <h2>지난 추첨</h2>
+    <p class="soft">최근 20회까지 이 브라우저에만 저장됩니다.</p>
+    <ul id="hist"></ul>
+    <button id="clear">기록 지우기</button>
+  </section>
+  <p class="soft">모든 번호는 같은 확률로 무작위 추첨되며, 당첨 가능성을 높여 주지 않습니다. 6/45 1등 확률은 8,145,060분의 1입니다.</p>
+</div></main>
+<script>
+{
+const $=i=>document.getElementById(i), KEY='lotto645';
+const color=n=>n<11?'#fbc400':n<21?'#69c8f2':n<31?'#ff7272':n<41?'#b9bdc6':'#b0d840';
+const ball=n=>`<span class="ball" style="--c:${color(n)}">${n}</span>`;
+const still=matchMedia('(prefers-reduced-motion:reduce)');
+const valid=g=>Array.isArray(g)&&g.length===6&&g.every(n=>Number.isInteger(n)&&n>0&&n<46);
+
+let count=5, marks={}, hist=[], games=[], shown=[], timer=0, busy=false;
+try{
+  const s=JSON.parse(localStorage.getItem(KEY))||{};
+  if(s.count>=1&&s.count<=5)count=s.count|0;
+  for(let n=1;n<46;n++)if(s.marks?.[n]===1||s.marks?.[n]===2)marks[n]=s.marks[n];
+  hist=(s.hist||[]).filter(h=>Number.isFinite(h.t)&&Array.isArray(h.g)&&h.g.length&&h.g.every(valid)).slice(0,20);
+}catch{}
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify({count,marks,hist}))}catch{}};
+const picked=v=>Object.keys(marks).filter(n=>marks[n]===v).map(Number);
+
+// 0 이상 max 미만의 치우침 없는 난수
+function rand(max){
+  const lim=Math.floor(2**32/max)*max, a=new Uint32Array(1);
+  do crypto.getRandomValues(a); while(a[0]>=lim);
+  return a[0]%max;
+}
+function shuffle(a){
+  for(let i=a.length-1;i>0;i--){const j=rand(i+1);[a[i],a[j]]=[a[j],a[i]]}
+  return a;
+}
+function pick(){
+  const inc=picked(1), pool=[];
+  for(let n=1;n<46;n++)if(!marks[n])pool.push(n);
+  return inc.concat(shuffle(pool).slice(0,6-inc.length)).sort((a,b)=>a-b);
+}
+
+/* 추첨기 그림: 좌표계 400 x 448 */
+const cv=$('drum'), cx=cv.getContext('2d'), X=200, Y=195, R=178, r=17;
+const balls=Array.from({length:45},(_,i)=>{
+  const a=i*2.4, d=Math.sqrt(i/45)*(R-r-6);
+  return {n:i+1,x:X+Math.cos(a)*d,y:Y+Math.sin(a)*d,vx:0,vy:0,out:false};
+});
+function step(){
+  const live=balls.filter(b=>!b.out);
+  for(const b of live){
+    b.vy+=.32;
+    if(busy){
+      if(b.y>Y+50)b.vy-=Math.random()*3.4;
+      b.vx+=(Math.random()-.5)*1.8;
+    }
+    b.vx*=.985;b.vy*=.985;
+    const v=Math.hypot(b.vx,b.vy);
+    if(v>13){b.vx*=13/v;b.vy*=13/v}
+    b.x+=b.vx;b.y+=b.vy;
+  }
+  for(let k=0;k<3;k++){
+    for(let i=0;i<live.length;i++)for(let j=i+1;j<live.length;j++){
+      const a=live[i],b=live[j],dx=b.x-a.x,dy=b.y-a.y,d=Math.hypot(dx,dy)||.01;
+      if(d>=2*r)continue;
+      const ux=dx/d,uy=dy/d,o=(2*r-d)/2;
+      a.x-=ux*o;a.y-=uy*o;b.x+=ux*o;b.y+=uy*o;
+      const p=(a.vx-b.vx)*ux+(a.vy-b.vy)*uy;
+      if(p>0){const q=p*.8;a.vx-=q*ux;a.vy-=q*uy;b.vx+=q*ux;b.vy+=q*uy}
+    }
+    for(const b of live){
+      const dx=b.x-X,dy=b.y-Y,d=Math.hypot(dx,dy),m=R-r-3;
+      if(d<=m)continue;
+      const ux=dx/d,uy=dy/d,p=b.vx*ux+b.vy*uy;
+      b.x=X+ux*m;b.y=Y+uy*m;
+      if(p>0){b.vx-=1.5*p*ux;b.vy-=1.5*p*uy}
+    }
+  }
+}
+function paint(){
+  const w=cv.clientWidth, s=Math.min(devicePixelRatio||1,2);
+  if(!w)return;
+  const W=Math.round(w*s),H=Math.round(w*1.12*s);
+  if(cv.width!==W||cv.height!==H){cv.width=W;cv.height=H}
+  cx.setTransform(W/400,0,0,W/400,0,0);
+  cx.clearRect(0,0,400,448);
+  cx.fillStyle='#0b1c52';cx.beginPath();cx.roundRect(70,392,260,50,14);cx.fill();
+  cx.fillStyle='#ffd21f';cx.beginPath();cx.moveTo(130,350);cx.lineTo(270,350);cx.lineTo(306,404);cx.lineTo(94,404);cx.fill();
+  cx.fillStyle='#d9a900';cx.beginPath();cx.moveTo(225,350);cx.lineTo(270,350);cx.lineTo(306,404);cx.lineTo(245,404);cx.fill();
+  let g=cx.createRadialGradient(140,110,20,X,Y,R);
+  g.addColorStop(0,'#eaf4ff');g.addColorStop(1,'#8fb7f5');
+  cx.fillStyle=g;cx.beginPath();cx.arc(X,Y,R,0,7);cx.fill();
+  cx.textAlign='center';cx.textBaseline='middle';cx.font='17px Jua,sans-serif';
+  for(const b of balls){
+    if(b.out)continue;
+    cx.fillStyle=color(b.n);cx.beginPath();cx.arc(b.x,b.y,r,0,7);cx.fill();
+    cx.strokeStyle='#0002';cx.lineWidth=2.5;cx.beginPath();cx.arc(b.x,b.y,r-1.5,-.3,1.9);cx.stroke();
+    cx.fillStyle='#fffc';cx.beginPath();cx.arc(b.x-6,b.y-9,3,0,7);cx.fill();
+    cx.fillStyle='#16203f';cx.fillText(b.n,b.x,b.y+2);
+  }
+  cx.strokeStyle='#fff';cx.lineWidth=6;cx.beginPath();cx.arc(X,Y,R,0,7);cx.stroke();
+  cx.strokeStyle='#fffb';cx.lineWidth=9;cx.lineCap='round';cx.beginPath();cx.arc(X,Y,R-18,3.5,4.3);cx.stroke();
+}
+for(let i=0;i<400;i++)step();
+let last=0,calm=0;
+function frame(t){
+  if(t-last>15){
+    last=t;
+    calm=busy?0:calm+1;
+    if(calm<240){step();paint()}
+  }
+  requestAnimationFrame(frame);
+}
+new ResizeObserver(paint).observe(cv);
+document.fonts?.load('17px Jua','1').then(paint,()=>{});
+if(!still.matches)requestAnimationFrame(frame);
+
+/* 화면 */
+function drawGames(){
+  const rows=games.length||count;
+  $('games').innerHTML=Array.from({length:rows},(_,i)=>`<div class="game" data-i="${i}"><span>${'ABCDE'[i]}</span>${'<span class="slot"></span>'.repeat(6)}</div>`).join('');
+}
+function put(i,n){
+  const el=$('games').children[i].children[games[i].indexOf(n)+1];
+  el.outerHTML=ball(n);
+}
+function finish(){
+  clearTimeout(timer);
+  const seen=new Set(shown.map(([i,n])=>i+'-'+n));
+  games.forEach((g,i)=>g.forEach(n=>{if(!seen.has(i+'-'+n))put(i,n)}));
+  busy=false;calm=0;
+  balls.forEach(b=>b.out=games.at(-1).includes(b.n));
+  paint();
+  $('go').textContent='다시 추첨';
+  hist.unshift({t:Date.now(),g:games});
+  hist.length=Math.min(hist.length,20);
+  save();drawHist();
+  $('msg').textContent='추첨이 끝났습니다.';
+}
+function start(){
+  if(busy)return finish();
+  games=Array.from({length:count},pick);
+  shown=[];busy=true;
+  drawGames();
+  balls.forEach(b=>b.out=false);
+  $('msg').textContent='';
+  if(still.matches)return finish();
+  $('go').textContent='바로 보기';
+  const queue=games.flatMap((g,i)=>shuffle([...g]).map(n=>[i,n]));
+  const next=()=>{
+    if(!queue.length)return finish();
+    const [i,n]=queue.shift();
+    if(shown.length&&shown.at(-1)[0]!==i)balls.forEach(b=>b.out=false);
+    balls[n-1].out=true;
+    shown.push([i,n]);put(i,n);
+    timer=setTimeout(next,i?110:480);
+  };
+  timer=setTimeout(next,900);
+}
+function drawCount(){
+  $('count').querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',+b.dataset.n===count));
+}
+function drawBoard(){
+  for(const b of $('board').children){
+    const m=marks[b.dataset.n];
+    b.className=m===1?'inc':m===2?'exc':'';
+    b.setAttribute('aria-label',b.dataset.n+(m===1?' 포함':m===2?' 제외':''));
+  }
+  $('rule').textContent=`포함 ${picked(1).length}개, 제외 ${picked(2).length}개`;
+}
+function drawHist(){
+  $('hist').innerHTML=hist.map((h,i)=>`<li><div class="row"><span class="soft">${new Date(h.t).toLocaleString('ko-KR',{dateStyle:'medium',timeStyle:'short'})}</span><button data-i="${i}">복사</button></div>${h.g.map(g=>`<div class="mini">${g.map(ball).join('')}</div>`).join('')}</li>`).join('')||'<li class="soft">아직 추첨 기록이 없습니다.</li>';
+  $('clear').hidden=!hist.length;
+}
+async function copy(g,btn){
+  const old=btn.dataset.t||(btn.dataset.t=btn.textContent);
+  try{
+    await navigator.clipboard.writeText(g.map((x,i)=>'ABCDE'[i]+': '+x.join(', ')).join('\n'));
+    btn.textContent='복사됨';
+  }catch{btn.textContent='복사 실패'}
+  setTimeout(()=>btn.textContent=old,1500);
+}
+$('count').insertAdjacentHTML('beforeend',[1,2,3,4,5].map(n=>`<button data-n="${n}">${n}</button>`).join(''));
+$('board').innerHTML=Array.from({length:45},(_,i)=>`<button data-n="${i+1}" style="--c:${color(i+1)}">${i+1}</button>`).join('');
+$('count').onclick=e=>{
+  const n=+e.target.dataset.n;
+  if(!n||busy)return;
+  count=n;games=[];balls.forEach(b=>b.out=false);calm=0;
+  $('msg').textContent='';$('go').textContent='추첨 시작';
+  drawCount();drawGames();paint();save();
+};
+$('go').onclick=start;
+$('copy').onclick=()=>games.length&&!busy?copy(games,$('copy')):$('msg').textContent='먼저 추첨해 주세요.';
+$('board').onclick=e=>{
+  const n=e.target.dataset.n;
+  if(!n)return;
+  let m=((marks[n]||0)+1)%3, note='';
+  if(m===1&&picked(1).length>=5){m=2;note='포함은 5개까지입니다. '}
+  if(m===2&&picked(2).length>=39){m=0;note='제외는 39개까지입니다. '}
+  if(m)marks[n]=m;else delete marks[n];
+  drawBoard();save();
+  if(note)$('rule').textContent=note+$('rule').textContent;
+};
+$('reset').onclick=()=>{marks={};drawBoard();save()};
+$('hist').onclick=e=>{const i=e.target.dataset.i;if(i)copy(hist[i].g,e.target)};
+let sure=0;
+$('clear').onclick=()=>{
+  const b=$('clear');clearTimeout(sure);
+  if(b.dataset.ask){hist=[];save();drawHist();delete b.dataset.ask;b.textContent='기록 지우기';return}
+  b.dataset.ask=1;b.textContent='한 번 더 누르면 모두 삭제';
+  sure=setTimeout(()=>{delete b.dataset.ask;b.textContent='기록 지우기'},3000);
+};
+drawCount();drawGames();drawBoard();drawHist();paint();
+}
+</script>
+</body>
+</html>
