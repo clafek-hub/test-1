@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>로또 번호 추첨기</title>
-<meta name="claude:search" content="로또 6/45 번호 추첨기. 투명한 추첨기 안에서 공 45개가 섞이고, 한 번에 1~5게임의 번호를 뽑는다. 꼭 넣을 번호와 뺄 번호를 지정하고, 결과를 복사하고, 지난 추첨 기록을 볼 수 있다. 파란 배경에 색색의 공이 있는 화면. Korean lotto number generator, lottery picker.">
+<meta name="claude:search" content="로또 6/45 번호 추첨기. 투명한 추첨기 안에서 공 45개가 섞이면 사람 손이 들어와 공을 하나씩 집어 올리고, 한 번에 1~5게임의 번호를 뽑는다. 꼭 넣을 번호와 뺄 번호를 지정하고, 결과를 복사하고, 지난 추첨 기록을 볼 수 있다. 파란 배경에 색색의 공이 있는 화면. Korean lotto number generator, lottery picker.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Jua&family=Noto+Sans+KR:wght@400;700&display=swap">
 <style>
@@ -22,7 +22,7 @@ button:focus-visible{outline:3px solid var(--go);outline-offset:2px}
 .top{background:var(--top);color:#fff}
 .top .in,.low .in{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(24px,5vw,64px);align-items:center}
 .low .in{align-items:start}
-canvas{display:block;width:100%;max-width:440px;aspect-ratio:1/1.12;margin:auto}
+canvas{display:block;width:100%;max-width:440px;aspect-ratio:1/1.395;margin:auto}
 .panel{display:grid;gap:16px}
 .count{display:flex;gap:8px;align-items:center}
 .count span{margin-right:4px}
@@ -87,7 +87,7 @@ const ball=n=>`<span class="ball" style="--c:${color(n)}">${n}</span>`;
 const still=matchMedia('(prefers-reduced-motion:reduce)');
 const valid=g=>Array.isArray(g)&&g.length===6&&g.every(n=>Number.isInteger(n)&&n>0&&n<46);
 
-let count=5, marks={}, hist=[], games=[], shown=[], timer=0, busy=false;
+let count=5, marks={}, hist=[], games=[], shown=[], run=0, busy=false, mix=false;
 try{
   const s=JSON.parse(localStorage.getItem(KEY))||{};
   if(s.count>=1&&s.count<=5)count=s.count|0;
@@ -113,17 +113,18 @@ function pick(){
   return inc.concat(shuffle(pool).slice(0,6-inc.length)).sort((a,b)=>a-b);
 }
 
-/* 추첨기 그림: 좌표계 400 x 448 */
-const cv=$('drum'), cx=cv.getContext('2d'), X=200, Y=195, R=178, r=17;
+/* 추첨기 그림: 좌표계 400 x 558, 위쪽 110은 손이 드나드는 자리 */
+const cv=$('drum'), cx=cv.getContext('2d'), X=200, Y=195, R=178, r=17, TOP=110, GAP=.34;
+const hand={x:X,y:-190,grip:0,held:null,aim:null,zoom:1};
 const balls=Array.from({length:45},(_,i)=>{
   const a=i*2.4, d=Math.sqrt(i/45)*(R-r-6);
   return {n:i+1,x:X+Math.cos(a)*d,y:Y+Math.sin(a)*d,vx:0,vy:0,out:false};
 });
 function step(){
-  const live=balls.filter(b=>!b.out);
+  const live=balls.filter(b=>!b.out&&b!==hand.held);
   for(const b of live){
     b.vy+=.32;
-    if(busy){
+    if(mix){
       if(b.y>Y+50)b.vy-=Math.random()*3.4;
       b.vx+=(Math.random()-.5)*1.8;
     }
@@ -142,6 +143,11 @@ function step(){
       if(p>0){const q=p*.8;a.vx-=q*ux;a.vy-=q*uy;b.vx+=q*ux;b.vy+=q*uy}
     }
     for(const b of live){
+      if(b===hand.aim)continue;
+      const dx=b.x-hand.x,dy=b.y-hand.y+14,d=Math.hypot(dx,dy)||.01;
+      if(d<46){b.x+=dx/d*(46-d)*.5;b.y+=dy/d*(46-d)*.5;b.vx+=dx/d*.5;b.vy+=dy/d*.5}
+    }
+    for(const b of live){
       const dx=b.x-X,dy=b.y-Y,d=Math.hypot(dx,dy),m=R-r-3;
       if(d<=m)continue;
       const ux=dx/d,uy=dy/d,p=b.vx*ux+b.vy*uy;
@@ -150,13 +156,62 @@ function step(){
     }
   }
 }
+function drawBall(b,x,y,k=1){
+  cx.save();cx.translate(x,y);cx.scale(k,k);
+  cx.fillStyle=color(b.n);cx.beginPath();cx.arc(0,0,r,0,7);cx.fill();
+  cx.strokeStyle='#0002';cx.lineWidth=2.5;cx.beginPath();cx.arc(0,0,r-1.5,-.3,1.9);cx.stroke();
+  cx.fillStyle='#fffc';cx.beginPath();cx.arc(-6,-9,3,0,7);cx.fill();
+  cx.fillStyle='#16203f';cx.fillText(b.n,0,2);
+  cx.restore();
+}
+// 살색 선 하나를 테두리와 함께 그린다 (손가락, 팔)
+function limb(w,path){
+  cx.lineCap=cx.lineJoin='round';
+  for(const [c,e] of [['#b86f45',3],['#f4bd94',0]]){
+    cx.strokeStyle=c;cx.lineWidth=w+e;cx.beginPath();path();cx.stroke();
+  }
+}
+// 손: (hand.x, hand.y)는 집은 공의 중심
+function drawHand(){
+  const {x,y,grip:g,held,zoom:z}=hand;
+  if(y<-160)return;
+  const deep=Math.max(0,y-27), tilt=deep?Math.atan2(X-x,deep+90)*.8:0;
+  const wx=x+Math.sin(tilt)*62*z, wy=y-Math.cos(tilt)*62*z;
+  const arm=()=>{cx.moveTo(wx,wy);cx.quadraticCurveTo(X+(wx-X)*.3,Math.min(wy,27)-20,X+16,-TOP-60)};
+  limb(34,arm);
+  // 소매는 손목에서 조금 떨어진 위쪽만
+  const sy=wy-62;
+  if(sy>-TOP-20){
+    cx.save();cx.beginPath();cx.rect(-50,-TOP-10,500,sy+TOP+10);cx.clip();
+    cx.strokeStyle='#a81f2d';cx.lineWidth=56;cx.beginPath();arm();cx.stroke();
+    cx.strokeStyle='#e63946';cx.lineWidth=48;cx.beginPath();arm();cx.stroke();
+    cx.restore();
+  }
+  cx.save();cx.translate(x,y);cx.rotate(tilt);cx.scale(z,z);
+  const o=(1-g)*11;
+  // 공 뒤로 가는 손가락
+  limb(12,()=>{cx.moveTo(-7,-42);cx.quadraticCurveTo(-10-o*.4,-20,-7-o*.6,4+o)});
+  limb(12,()=>{cx.moveTo(6,-42);cx.quadraticCurveTo(9+o*.4,-20,7+o*.6,5+o)});
+  limb(11,()=>{cx.moveTo(16,-44);cx.quadraticCurveTo(27+o,-22,18+o*1.4,2+o*.5)});
+  // 손바닥
+  cx.fillStyle='#f4bd94';cx.strokeStyle='#b86f45';cx.lineWidth=1.5;
+  cx.beginPath();cx.roundRect(-22,-66,45,36,15);cx.fill();cx.stroke();
+  cx.fillRect(-15,-72,31,16);
+  cx.lineWidth=1.5;cx.beginPath();for(const k of [-7,5]){cx.moveTo(k,-42);cx.lineTo(k,-35)}cx.stroke();
+  cx.restore();
+  if(held)drawBall(held,x,y,z);
+  cx.save();cx.translate(x,y);cx.rotate(tilt);cx.scale(z,z);
+  // 공 앞을 감싸는 엄지
+  limb(13,()=>{cx.moveTo(-17,-50);cx.quadraticCurveTo(-33-o,-28,-18-o*1.5,-3+o*.4)});
+  cx.restore();
+}
 function paint(){
   const w=cv.clientWidth, s=Math.min(devicePixelRatio||1,2);
   if(!w)return;
-  const W=Math.round(w*s),H=Math.round(w*1.12*s);
+  const W=Math.round(w*s),H=Math.round(w*1.395*s);
   if(cv.width!==W||cv.height!==H){cv.width=W;cv.height=H}
-  cx.setTransform(W/400,0,0,W/400,0,0);
-  cx.clearRect(0,0,400,448);
+  cx.setTransform(W/400,0,0,W/400,0,TOP*W/400);
+  cx.clearRect(0,-TOP,400,558);
   cx.fillStyle='#0b1c52';cx.beginPath();cx.roundRect(70,392,260,50,14);cx.fill();
   cx.fillStyle='#ffd21f';cx.beginPath();cx.moveTo(130,350);cx.lineTo(270,350);cx.lineTo(306,404);cx.lineTo(94,404);cx.fill();
   cx.fillStyle='#d9a900';cx.beginPath();cx.moveTo(225,350);cx.lineTo(270,350);cx.lineTo(306,404);cx.lineTo(245,404);cx.fill();
@@ -164,21 +219,32 @@ function paint(){
   g.addColorStop(0,'#eaf4ff');g.addColorStop(1,'#8fb7f5');
   cx.fillStyle=g;cx.beginPath();cx.arc(X,Y,R,0,7);cx.fill();
   cx.textAlign='center';cx.textBaseline='middle';cx.font='17px Jua,sans-serif';
-  for(const b of balls){
-    if(b.out)continue;
-    cx.fillStyle=color(b.n);cx.beginPath();cx.arc(b.x,b.y,r,0,7);cx.fill();
-    cx.strokeStyle='#0002';cx.lineWidth=2.5;cx.beginPath();cx.arc(b.x,b.y,r-1.5,-.3,1.9);cx.stroke();
-    cx.fillStyle='#fffc';cx.beginPath();cx.arc(b.x-6,b.y-9,3,0,7);cx.fill();
-    cx.fillStyle='#16203f';cx.fillText(b.n,b.x,b.y+2);
-  }
-  cx.strokeStyle='#fff';cx.lineWidth=6;cx.beginPath();cx.arc(X,Y,R,0,7);cx.stroke();
-  cx.strokeStyle='#fffb';cx.lineWidth=9;cx.lineCap='round';cx.beginPath();cx.arc(X,Y,R-18,3.5,4.3);cx.stroke();
+  const rim=Y-R*Math.cos(GAP), rw=R*Math.sin(GAP)+5;
+  cx.fillStyle='#0b1c52';cx.beginPath();cx.ellipse(X,rim,rw,11,0,0,7);cx.fill();
+  for(const b of balls)if(!b.out&&b!==hand.held)drawBall(b,b.x,b.y);
+  drawHand();
+  cx.lineCap='round';
+  cx.strokeStyle='#fff';cx.lineWidth=6;cx.beginPath();cx.arc(X,Y,R,-Math.PI/2+GAP,Math.PI*1.5-GAP);cx.stroke();
+  cx.strokeStyle='#ffd21f';cx.lineWidth=8;cx.beginPath();cx.ellipse(X,rim,rw,11,0,0,Math.PI);cx.stroke();
+  cx.strokeStyle='#fffb';cx.lineWidth=9;cx.beginPath();cx.arc(X,Y,R-18,3.5,4.1);cx.stroke();
 }
 for(let i=0;i<400;i++)step();
-let last=0,calm=0;
+let last=0,calm=0,tween=null;
+// ms 동안 매 프레임 fn(0~1)을 부르고 끝나면 이어 간다
+const during=(ms,fn=()=>{})=>new Promise(done=>tween={ms,fn,done,t:0});
+const ease=k=>k<.5?2*k*k:1-2*(1-k)**2;
+function moveTo(ms,at){
+  const x=hand.x,y=hand.y;
+  return during(ms,k=>{const p=at(),e=ease(k);hand.x=x+(p.x-x)*e;hand.y=y+(p.y-y)*e});
+}
 function frame(t){
   if(t-last>15){
+    const dt=Math.min(t-last,50);
     last=t;
+    if(tween){
+      const w=tween;w.t+=dt;w.fn(Math.min(1,w.t/w.ms));
+      if(w.t>=w.ms){if(tween===w)tween=null;w.done()}
+    }
     calm=busy?0:calm+1;
     if(calm<240){step();paint()}
   }
@@ -196,9 +262,50 @@ function drawGames(){
 function put(i,n){
   const el=$('games').children[i].children[games[i].indexOf(n)+1];
   el.outerHTML=ball(n);
+  return $('games').children[i].children[games[i].indexOf(n)+1];
+}
+// 손에 있던 자리에서 결과 칸으로 공이 날아간다
+function fly(el,ms){
+  const c=cv.getBoundingClientRect(),b=el.getBoundingClientRect(),k=c.width/400;
+  const dx=c.left+hand.x*k-b.left-b.width/2, dy=c.top+(hand.y+TOP)*k-b.top-b.height/2;
+  el.style.position='relative';el.style.zIndex=2;
+  el.animate([{transform:`translate(${dx}px,${dy}px)`},{transform:`translate(${dx*.45}px,${dy*.5-50}px) scale(1.15)`,offset:.55},{transform:'none'}],{duration:ms,easing:'ease-in-out'});
+}
+async function play(id){
+  const go=()=>id===run, vary=ms=>ms*(.8+Math.random()*.5);
+  for(let i=0;i<games.length;i++){
+    const v=i?3:1;                       // 둘째 게임부터는 빠르게
+    balls.forEach(b=>b.out=false);
+    mix=true;await during(i?450:1100);if(!go())return;
+    mix=false;await during(i?150:400);if(!go())return;
+    for(const n of shuffle([...games[i]])){
+      const b=balls[n-1];
+      await moveTo(vary(480)/v,()=>({x:X,y:120}));if(!go())return;
+      // 뒤적이기
+      for(let k=i?1:1+Math.floor(Math.random()*3);k>0;k--){
+        const p={x:X-95+Math.random()*190,y:225+Math.random()*65};
+        await moveTo(vary(330)/v,()=>p);if(!go())return;
+      }
+      hand.aim=b;
+      await moveTo(vary(340)/v,()=>b);if(!go())return;
+      await during(170/v,k=>{hand.grip=k;hand.x=b.x;hand.y=b.y});if(!go())return;
+      hand.held=b;hand.aim=null;
+      await moveTo(vary(360)/v,()=>({x:X,y:90}));if(!go())return;
+      await moveTo(vary(330)/v,()=>({x:X,y:-38}));if(!go())return;
+      await during(130/v,k=>hand.zoom=1+k*.3);if(!go())return;
+      await during(380/v);if(!go())return;
+      b.out=true;hand.held=null;
+      shown.push([i,n]);fly(put(i,n),i?260:480);
+      await during(170/v,k=>{hand.grip=1-k;hand.zoom=1.3-k*.3});if(!go())return;
+      b.x=X;b.y=Y-60;b.vx=b.vy=0;
+    }
+    await moveTo(300/v,()=>({x:X,y:-190}));if(!go())return;
+  }
+  finish();
 }
 function finish(){
-  clearTimeout(timer);
+  run++;tween=null;mix=false;
+  Object.assign(hand,{x:X,y:-190,grip:0,held:null,aim:null,zoom:1});
   const seen=new Set(shown.map(([i,n])=>i+'-'+n));
   games.forEach((g,i)=>g.forEach(n=>{if(!seen.has(i+'-'+n))put(i,n)}));
   busy=false;calm=0;
@@ -219,16 +326,7 @@ function start(){
   $('msg').textContent='';
   if(still.matches)return finish();
   $('go').textContent='바로 보기';
-  const queue=games.flatMap((g,i)=>shuffle([...g]).map(n=>[i,n]));
-  const next=()=>{
-    if(!queue.length)return finish();
-    const [i,n]=queue.shift();
-    if(shown.length&&shown.at(-1)[0]!==i)balls.forEach(b=>b.out=false);
-    balls[n-1].out=true;
-    shown.push([i,n]);put(i,n);
-    timer=setTimeout(next,i?110:480);
-  };
-  timer=setTimeout(next,900);
+  play(++run);
 }
 function drawCount(){
   $('count').querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',+b.dataset.n===count));
